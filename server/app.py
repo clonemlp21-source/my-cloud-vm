@@ -13,14 +13,19 @@ from server.uci import EngineError, from_env
 
 ENGINE = from_env()
 PORT = 8080
+LATEST: dict[str, str] = {"fen": "", "best": "", "second": "", "best_score": "", "second_score": ""}
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        if self.path.split("?", 1)[0] != "/health":
-            self._send(404, {"error": "not found"})
+        path = self.path.split("?", 1)[0]
+        if path == "/health":
+            self._send(200, {"ok": True, "service": "chess-analyst"})
             return
-        self._send(200, {"ok": True, "service": "chess-analyst"})
+        if path == "/latest":
+            self._send(200, LATEST)
+            return
+        self._send(404, {"error": "not found"})
 
     def do_POST(self) -> None:
         if self.path.split("?", 1)[0] != "/analyze":
@@ -37,12 +42,18 @@ class Handler(BaseHTTPRequestHandler):
         if fen.count("/") < 7:
             self._send(400, {"error": "Thiếu FEN"})
             return
+        if fen == LATEST.get("fen") and LATEST.get("best"):
+            self._send(200, LATEST)
+            return
         try:
             result = ENGINE.analyze(fen)
         except EngineError as error:
             self._send(503, {"error": str(error)})
             return
-        self._send(200, result)
+        LATEST.clear()
+        LATEST.update(result)
+        LATEST["fen"] = fen
+        self._send(200, LATEST)
 
     def do_OPTIONS(self) -> None:
         self.send_response(204)
